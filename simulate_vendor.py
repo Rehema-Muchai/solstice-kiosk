@@ -5,8 +5,12 @@ import requests
 import time
 
 # Connect to Cloud Redis (Paste your Upstash TCP URL below)
-REDIS_URL="rediss://default:gQAAAAAAAihyAAIgcDIyNjdkMTJmODhmOWQ0ZGFkOWRhODI1NzdmM2NlMzEwOQ@calm-fowl-141426.upstash.io:6379"
+import os
+
+# If REDIS_URL is in the cloud environment, use it. Otherwise, use your local Upstash URL.
+REDIS_URL = os.getenv("REDIS_URL", "rediss://default:gQAAAAAAAihyAAIgcDIyNjdkMTJmODhmOWQ0ZGFkOWRhODI1NzdmM2NlMzEwOQ@calm-fowl-141426.upstash.io:6379")
 redis_client = redis.from_url(REDIS_URL, decode_responses=True)
+
 
 print("Vendor Worker: Listening for print jobs in Redis...")
 

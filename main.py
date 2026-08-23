@@ -10,8 +10,12 @@ from pydantic import BaseModel
 app = FastAPI(title="Solstice Events Kiosk")
 
 # Connect to Cloud Redis
-REDIS_URL = "rediss://default:gQAAAAAAAihyAAIgcDIyNjdkMTJmODhmOWQ0ZGFkOWRhODI1NzdmM2NlMzEwOQ@calm-fowl-141426.upstash.io:6379"
+import os
+
+# If REDIS_URL is in the cloud environment, use it. Otherwise, use your local Upstash URL.
+REDIS_URL = os.getenv("REDIS_URL", "rediss://default:gQAAAAAAAihyAAIgcDIyNjdkMTJmODhmOWQ0ZGFkOWRhODI1NzdmM2NlMzEwOQ@calm-fowl-141426.upstash.io:6379")
 redis_client = redis.from_url(REDIS_URL, decode_responses=True)
+
 
 # ==============================================================================
 # DEPRECATED: Removed per Day 4 Pivot.
