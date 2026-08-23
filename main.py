@@ -2,6 +2,9 @@
 import sqlite3
 import redis
 import json
+import threading # <--- ADD THIS
+import time     # <--- ADD THIS
+import requests # <--- ADD THIS (if not already there)
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
@@ -134,6 +137,38 @@ def get_status(qr_code: str):
         raise HTTPException(status_code=404, detail="Attendee not found")
         
     return {"name": row[0], "status": row[1]}
+
+# ==============================================================================
+# BACKGROUND WORKER THREAD (For Cloud Deployment)
+# This runs silently in the background to process the Redis queue and send webhooks
+# ==============================================================================
+def background_worker():
+    print("🖨️ Background Worker Thread Started...")
+    while True:
+        # Check the queue without blocking
+        message = redis_client.rpop('print_queue')
+        if message:
+            job = json.loads(message)
+            qr_code = job['qr_code']
+            print(f"✅ Worker: Printing badge for {qr_code}...")
+            time.sleep(2) # Simulate printing time
+            
+            print(f"📡 Worker: Sending webhook for {qr_code}...")
+            try:
+                # Send the webhook to our own local server
+                requests.post("http://127.0.0.1:8000/api/webhook/print-complete", json={
+                    "qr_code": qr_code,
+                    "success": True
+                })
+            except Exception as e:
+                print(f"❌ Webhook failed: {e}")
+        else:
+            time.sleep(2) # Wait before checking again
+
+# Start the worker thread as soon as the file is loaded
+worker_thread = threading.Thread(target=background_worker, daemon=True)
+worker_thread.start()
+# ==============================================================================
 
 @app.get("/", response_class=HTMLResponse)
 def kiosk_ui():
