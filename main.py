@@ -2,9 +2,10 @@
 import sqlite3
 import redis
 import json
-import threading # <--- ADD THIS
-import time     # <--- ADD THIS
-import requests # <--- ADD THIS (if not already there)
+import threading
+import time
+import requests
+import os
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
@@ -13,12 +14,8 @@ from pydantic import BaseModel
 app = FastAPI(title="Solstice Events Kiosk")
 
 # Connect to Cloud Redis
-import os
-
-# If REDIS_URL is in the cloud environment, use it. Otherwise, use your local Upstash URL.
 REDIS_URL = os.getenv("REDIS_URL", "rediss://default:gQAAAAAAAihyAAIgcDIyNjdkMTJmODhmOWQ0ZGFkOWRhODI1NzdmM2NlMzEwOQ@calm-fowl-141426.upstash.io:6379")
 redis_client = redis.from_url(REDIS_URL, decode_responses=True)
-
 
 # ==============================================================================
 # DEPRECATED: Removed per Day 4 Pivot.
@@ -139,35 +136,54 @@ def get_status(qr_code: str):
     return {"name": row[0], "status": row[1]}
 
 # ==============================================================================
-# BACKGROUND WORKER THREAD (For Cloud Deployment)
-# This runs silently in the background to process the Redis queue and send webhooks
+# BACKGROUND WORKER FUNCTION (Processes Redis Queue)
 # ==============================================================================
-def background_worker():
-    print("🖨️ Background Worker Thread Started...")
-    import os
-    port = os.getenv('PORT', '8000')
-    webhook_url = f"http://localhost:{port}/api/webhook/print-complete"
+def run_background_worker():
+    """This function runs the worker loop"""
+    print("🖨️ Background Worker: Starting...")
     
     while True:
-        message = redis_client.rpop('print_queue')
-        if message:
-            job = json.loads(message)
-            qr_code = job['qr_code']
-            print(f"✅ Worker: Printing badge for {qr_code}...")
-            time.sleep(2)
+        try:
+            # Non-blocking check for messages
+            message = redis_client.rpop('print_queue')
             
-            print(f"📡 Worker: Sending webhook for {qr_code}...")
-            try:
-                response = requests.post(webhook_url, json={
-                    "qr_code": qr_code,
-                    "success": True
-                })
-                print(f"✅ Webhook response: {response.status_code}")
-            except Exception as e:
-                print(f"❌ Webhook failed: {e}")
-        else:
+            if message:
+                job = json.loads(message)
+                qr_code = job['qr_code']
+                print(f"✅ Worker: Printing badge for {qr_code}...")
+                
+                # Simulate printing time
+                time.sleep(2)
+                
+                # Send webhook to ourselves
+                print(f"📡 Worker: Sending webhook for {qr_code}...")
+                try:
+                    # Use localhost because we're calling our own server
+                    response = requests.post(
+                        "http://127.0.0.1:8000/api/webhook/print-complete", 
+                        json={"qr_code": qr_code, "success": True},
+                        timeout=5
+                    )
+                    print(f"✅ Webhook response: {response.status_code}")
+                except Exception as e:
+                    print(f"❌ Webhook failed: {e}")
+            else:
+                # No message, wait before checking again
+                time.sleep(1)
+                
+        except Exception as e:
+            print(f"❌ Worker error: {e}")
             time.sleep(2)
 
+# Start the background worker thread
+print("🚀 Starting Background Worker Thread...")
+worker_thread = threading.Thread(target=run_background_worker, daemon=True)
+worker_thread.start()
+print("✅ Background Worker Thread Started Successfully!")
+
+# ==============================================================================
+# REACT UI ENDPOINT
+# ==============================================================================
 @app.get("/", response_class=HTMLResponse)
 def kiosk_ui():
     return """
@@ -223,6 +239,8 @@ def kiosk_ui():
             }
             .qr-display img {
                 border: 3px solid #667eea; border-radius: 10px; padding: 10px; background: white;
+                max-width: 200px;
+                height: auto;
             }
             .qr-label { margin-top: 15px; font-size: 14px; color: #666; }
             .attendee-info { margin-top: 10px; font-size: 18px; font-weight: 600; color: #333; }
@@ -338,7 +356,7 @@ def kiosk_ui():
                             setStatusMsg(`❌ ${data.message}`);
                             setStatusClass('error');
                         } else if (res.ok) {
-                            setStatusMsg('⏳ Pending... Badge is printing');
+                            setStatusMsg(' Pending... Badge is printing');
                             setStatusClass('pending');
                             pollStatus(qrCode);
                         } else {
@@ -422,7 +440,7 @@ def kiosk_ui():
                                 )}
                                 {statusClass === 'error' && !statusMsg.includes('Processing') && (
                                     <div>
-                                        <div className="error-icon">⚠️</div>
+                                        <div className="error-icon">️</div>
                                         <div>{statusMsg}</div>
                                         <button className="reset-btn" onClick={resetKiosk}>Try Again</button>
                                     </div>
@@ -443,25 +461,13 @@ def kiosk_ui():
     </html>
     """
 
+# ==============================================================================
 # DEMO ONLY: Reset database for testing purposes
+# ==============================================================================
 @app.get("/reset-database")
 def reset_database():
-    import os
     if os.path.exists('kiosk.db'):
         os.remove('kiosk.db')
         init_db()  # Reinitialize with fresh attendees
         return {"message": "Database reset successfully. All attendees set to NOT_CHECKED_IN"}
     return {"message": "Database not found"}
-
-# NGROK TUNNEL FOR LIVE DEMO
-if __name__ == "__main__":
-    from pyngrok import ngrok
-    import uvicorn
-    
-    # Start ngrok tunnel
-    public_url = ngrok.connect(8000)
-    print(f"\n🌍 YOUR LIVE PUBLIC URL: {public_url}")
-    print("Share this link with anyone!\n")
-    
-    # Run the server
-    uvicorn.run(app, host="0.0.0.0", port=8000)
