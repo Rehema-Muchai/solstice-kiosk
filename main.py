@@ -144,31 +144,29 @@ def get_status(qr_code: str):
 # ==============================================================================
 def background_worker():
     print("🖨️ Background Worker Thread Started...")
+    import os
+    port = os.getenv('PORT', '8000')
+    webhook_url = f"http://localhost:{port}/api/webhook/print-complete"
+    
     while True:
-        # Check the queue without blocking
         message = redis_client.rpop('print_queue')
         if message:
             job = json.loads(message)
             qr_code = job['qr_code']
             print(f"✅ Worker: Printing badge for {qr_code}...")
-            time.sleep(2) # Simulate printing time
+            time.sleep(2)
             
             print(f"📡 Worker: Sending webhook for {qr_code}...")
             try:
-                # Send the webhook to our own local server
-                requests.post("http://127.0.0.1:8000/api/webhook/print-complete", json={
+                response = requests.post(webhook_url, json={
                     "qr_code": qr_code,
                     "success": True
                 })
+                print(f"✅ Webhook response: {response.status_code}")
             except Exception as e:
                 print(f"❌ Webhook failed: {e}")
         else:
-            time.sleep(2) # Wait before checking again
-
-# Start the worker thread as soon as the file is loaded
-worker_thread = threading.Thread(target=background_worker, daemon=True)
-worker_thread.start()
-# ==============================================================================
+            time.sleep(2)
 
 @app.get("/", response_class=HTMLResponse)
 def kiosk_ui():
