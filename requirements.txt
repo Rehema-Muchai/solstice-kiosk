@@ -1,5 +1,4 @@
-fastapi
-uvicorn
-redis
-requests
-pyngrok
+   fastapi
+   uvicorn
+   redis
+   requests
